@@ -5,11 +5,12 @@
  */
 (function () {
   'use strict';
+  var global = window;
 
   var DEFAULTS = { start: '2026-09-01', end: '2026-12-21', theme: 'light', size: 'auto' };
   var THEMES = ['light', 'dark', 'transparent'];
   var SIZES = ['auto', 'wide', 'square', 'mini', 'full'];
-  var WIDGET_KEYS = ['start', 'end', 'next', 'theme', 'size', 'debugWeek', 'debugRain'];
+  var WIDGET_KEYS = ['start', 'end', 'next', 'school', 'theme', 'size', 'debugWeek', 'debugRain'];
   var DAY_MS = 86400000;
   var BAR_CELLS = 16;
   var BLOOM_DAYS = 7;     // 종강 후 만개 유지 기간, 그 뒤 방학 모드
@@ -49,8 +50,29 @@
 
   function monthOf(n) { return new Date(n * DAY_MS).getUTCMonth() + 1; }
 
-  // 다음 개강일 추정: 겨울방학이면 다음 해 3월 2일, 여름방학이면 9월 1일
-  function estimateNext(end) {
+  /* ---------- 학사일정 ---------- */
+
+  function schoolEvents(school) {
+    var data = school && global.JonggangSchedule && global.JonggangSchedule[school];
+    if (!data) return [];
+    return data.events.map(function (e) {
+      var a = parseDay(e[0]);
+      return { start: a, end: e[1] ? parseDay(e[1]) : a, title: e[2], opening: !!e[3] };
+    });
+  }
+
+  function upcomingEvents(school, today, n) {
+    return schoolEvents(school)
+      .filter(function (e) { return e.end >= today; })
+      .sort(function (x, y) { return x.start - y.start; })
+      .slice(0, n);
+  }
+
+  // 다음 개강일 추정: 학교 일정이 있으면 그 개강일, 없으면 겨울방학 3월 2일 / 여름방학 9월 1일
+  function estimateNext(end, school) {
+    var opening = schoolEvents(school).filter(function (e) { return e.opening && e.start > end + BLOOM_DAYS; })
+      .sort(function (x, y) { return x.start - y.start; })[0];
+    if (opening) return opening.start;
     var d = new Date(end * DAY_MS);
     var y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
     var guess;
@@ -78,8 +100,9 @@
       start = parseDay(DEFAULTS.start);
       end = parseDay(DEFAULTS.end);
     }
+    var school = p.get('school') === 'inu' ? 'inu' : '';
     var next = parseDay(p.get('next'));
-    if (next === null || next <= end) next = estimateNext(end);
+    if (next === null || next <= end) next = estimateNext(end, school);
     var theme = THEMES.indexOf(p.get('theme')) >= 0 ? p.get('theme') : DEFAULTS.theme;
     var size = SIZES.indexOf(p.get('size')) >= 0 ? p.get('size') : DEFAULTS.size;
     var debugWeek = null;
@@ -88,12 +111,12 @@
       if (isFinite(w)) debugWeek = clamp(w, 0, VACATION_WEEK);
     }
     var debugRain = p.get('debugRain') === '1';
-    return { start: start, end: end, next: next, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
+    return { start: start, end: end, next: next, school: school, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
   }
 
   function buildQuery(cfg) {
     var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
-      (cfg.next ? '&next=' + formatDay(cfg.next) : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
+      (cfg.next ? '&next=' + formatDay(cfg.next) : '') + (cfg.school ? '&school=' + cfg.school : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
     if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) q += '&debugWeek=' + cfg.debugWeek;
     if (cfg.debugRain) q += '&debugRain=1';
     return q;
@@ -105,6 +128,7 @@
     var totalWeeks = Math.max(1, Math.ceil((cfg.end - cfg.start) / 7));
     var s = { totalWeeks: totalWeeks, start: cfg.start, end: cfg.end, next: cfg.next, season: seasonOf(cfg.end) };
     var vacStart = cfg.end + BLOOM_DAYS;
+    s.school = cfg.school;
 
     if (cfg.debugWeek !== null) {
       // 미리보기: 해당 주차의 첫날로 가정
@@ -122,6 +146,7 @@
       s.progress = 0;
       return s;
     }
+    s.today = today;
     if (today >= vacStart && cfg.next > vacStart) {
       s.phase = 'vacation';
       s.stage = 'vacation';
@@ -275,6 +300,29 @@
     return '<span class="pill ' + cls + '">' + esc(o.pill) + '</span>';
   }
 
+  function shortDate(n) {
+    var d = new Date(n * DAY_MS);
+    return (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+  }
+
+  // 방학 화면: 다가오는 학교 일정
+  function scheduleHTML(s) {
+    if (s.phase !== 'vacation' || !s.school) return '';
+    var list = upcomingEvents(s.school, s.today, 3);
+    if (!list.length) return '';
+    var name = global.JonggangSchedule[s.school].name;
+    return '<div class="sched"><div class="sched-title">다가오는 ' + esc(name) + ' 일정</div><ul>' +
+      list.map(function (e) {
+        var d = e.start - s.today;
+        var chip = d <= 0 ? '진행 중' : 'D-' + d;
+        var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
+        return '<li class="' + (d <= 0 ? 'is-now' : '') + (e.opening ? ' is-open' : '') + '">' +
+          '<span class="sched-date">' + date + '</span>' +
+          '<span class="sched-name">' + esc(e.title) + '</span>' +
+          '<span class="sched-d">' + chip + '</span></li>';
+      }).join('') + '</ul></div>';
+  }
+
   function plantHTML(s, o, cls) {
     return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble, { season: s.season }) + '</div>';
   }
@@ -299,7 +347,7 @@
         '<span class="m-text">' + esc(o.mini) + '</span>' + badgeHTML(o.exam) + '</div>' + barHTML(s, 'm-bar');
     },
     full: function (s, o, cfg) {
-      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, next: cfg.next, theme: cfg.theme, size: cfg.size, debugWeek: null });
+      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: cfg.theme, size: cfg.size, debugWeek: null });
       return '<header class="f-head"><span>종강 D-day 식물 키우기</span>' +
         '<a class="f-gear" href="' + editHref + '" target="_top" aria-label="설정 바꾸기">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a></header>' +
@@ -311,6 +359,7 @@
         (s.phase === 'vacation'
           ? '<div class="f-range"><span>' + koreanDate(s.end) + ' 종강</span><span class="arrow">→</span><span>' + koreanDate(s.next) + ' 개강</span></div>'
           : '<div class="f-range"><span>' + koreanDate(s.start) + ' 개강</span><span class="arrow">→</span><span>' + koreanDate(s.end) + ' 종강</span></div>') +
+        scheduleHTML(s) +
         '<div class="tip ' + (o.exam ? 'tip-exam' : s.phase === 'vacation' ? 'tip-vacation' : '') + '"><span aria-hidden="true">' +
         (o.exam ? '⏰' : s.phase === 'vacation' ? (s.season === 'winter' ? '❄️' : '☀️') : '🌿') + '</span>' + esc(o.tip) + '</div>' +
         '</div>';
@@ -400,6 +449,7 @@
     setRadio('theme', cfg.theme);
     setRadio('size', cfg.size === 'full' ? 'auto' : cfg.size);
     setRadio('pagebg', cfg.theme === 'dark' ? 'dark' : 'light');
+    $('f-school').checked = cfg.school === 'inu';
 
     var opts = '<option value="">오늘 기준</option><option value="0">개강 전 (씨앗 봉투)</option>';
     for (var i = 1; i <= 16; i++) {
@@ -427,10 +477,11 @@
       copyBtn.disabled = !ok;
       if (!ok) return;
 
-      if (!nextTouched) nextEl.value = formatDay(estimateNext(end));
+      var school = $('f-school').checked ? 'inu' : '';
+      if (!nextTouched) nextEl.value = formatDay(estimateNext(end, school));
       var next = parseDay(nextEl.value);
-      if (next === null || next <= end) next = estimateNext(end);
-      var c = { start: start, end: end, next: next, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
+      if (next === null || next <= end) next = estimateNext(end, school);
+      var c = { start: start, end: end, next: next, school: school, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
       var base = location.href.split(/[?#]/)[0];
       linkEl.value = base + '?' + buildQuery(c);
 

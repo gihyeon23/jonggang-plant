@@ -409,6 +409,16 @@ html.is-widget body {
 }
 .f-plant { flex: 1; min-height: 120px; width: 100%; max-width: 360px; padding: 2vh 0 1vh; }
 .f-bottom { width: 100%; max-width: 420px; }
+.sched { text-align: left; margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: var(--bubble-bg); border: 1px solid var(--border); }
+.sched-title { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.sched ul { list-style: none; margin: 0; padding: 0; }
+.sched li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 0; }
+.sched-date { min-width: 74px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sched-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sched-d { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--winter-bg); color: var(--winter-text); }
+.widget[data-season="summer"] .sched-d { background: var(--bloom-bg); color: var(--bloom-text); }
+.sched li.is-now .sched-d { background: var(--pill-bg); color: var(--pill-text); }
+.sched li.is-open .sched-name { color: var(--title); }
 .f-bottom .bar i { height: 9px; }
 .f-range {
   display: flex;
