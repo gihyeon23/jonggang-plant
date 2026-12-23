@@ -5,13 +5,16 @@
  */
 (function () {
   'use strict';
+  var global = window;
 
   var DEFAULTS = { start: '2026-09-01', end: '2026-12-21', theme: 'light', size: 'auto' };
   var THEMES = ['light', 'dark', 'transparent'];
   var SIZES = ['auto', 'wide', 'square', 'mini', 'full'];
-  var WIDGET_KEYS = ['start', 'end', 'theme', 'size', 'debugWeek', 'debugRain'];
+  var WIDGET_KEYS = ['start', 'end', 'next', 'school', 'theme', 'size', 'debugWeek', 'debugRain'];
   var DAY_MS = 86400000;
   var BAR_CELLS = 16;
+  var BLOOM_DAYS = 1;     // 종강 당일만 만개, 다음 날부터 방학 모드
+  var VACATION_WEEK = 18; // 미리보기용 debugWeek 값
 
   /* ---------- 날짜 (모두 '일 번호' 정수로 다룸) ---------- */
 
@@ -45,31 +48,111 @@
 
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
+  function monthOf(n) { return new Date(n * DAY_MS).getUTCMonth() + 1; }
+
+  /* ---------- 학사일정 ---------- */
+
+  function schoolEvents(school) {
+    var data = school && global.JonggangSchedule && global.JonggangSchedule[school];
+    if (!data) return [];
+    return data.events.map(function (e) {
+      var a = parseDay(e[0]);
+      return { start: a, end: e[1] ? parseDay(e[1]) : a, title: e[2], opening: !!e[3] };
+    });
+  }
+
+  function upcomingEvents(school, today, n) {
+    return schoolEvents(school)
+      .filter(function (e) { return e.start > today; })
+      .sort(function (x, y) { return x.start - y.start; })
+      .slice(0, n);
+  }
+
+  // 지금 진행 중인 일정 (예: 계절학기, 수강신청 기간)
+  function ongoingEvent(school, today) {
+    return schoolEvents(school)
+      .filter(function (e) { return e.start <= today && today <= e.end && e.end > e.start; })
+      .sort(function (x, y) { return x.end - y.end; })[0] || null;
+  }
+
+  // 다음 개강일 추정: 학교 일정이 있으면 그 개강일, 없으면 겨울방학 3월 2일 / 여름방학 9월 1일
+  function estimateNext(end, school) {
+    var opening = schoolEvents(school).filter(function (e) { return e.opening && e.start > end + BLOOM_DAYS; })
+      .sort(function (x, y) { return x.start - y.start; })[0];
+    if (opening) return opening.start;
+    var d = new Date(end * DAY_MS);
+    var y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
+    var guess;
+    if (m >= 10) guess = Date.UTC(y + 1, 2, 2) / DAY_MS;
+    else if (m <= 3) guess = Date.UTC(y, 2, 2) / DAY_MS;
+    else guess = Date.UTC(y, 8, 1) / DAY_MS;
+    return guess > end + BLOOM_DAYS ? guess : end + 60;
+  }
+
+  // 종강 달로 계절 판단 (10~3월 종강 → 겨울방학)
+  function seasonOf(end) {
+    var m = monthOf(end);
+    return m >= 10 || m <= 3 ? 'winter' : 'summer';
+  }
+
   /* ---------- 설정 ---------- */
+
+  var DEFAULT_SCHOOL = 'inu';
+
+  // 학사일정에서 오늘 기준 학기 고르기: 가장 최근에 개강한 학기 (방학이면 직전 학기)
+  function autoSemester(school, today) {
+    var data = global.JonggangSchedule && global.JonggangSchedule[school];
+    if (!data || !data.semesters) return null;
+    var list = data.semesters.map(function (x) {
+      return { start: parseDay(x[0]), end: parseDay(x[1]), name: x[2] };
+    }).sort(function (a, b) { return a.start - b.start; });
+    var i = 0;
+    for (var k = 0; k < list.length; k++) if (list[k].start <= today) i = k;
+    var sem = list[i];
+    sem.next = list[i + 1] ? list[i + 1].start : null;
+    return sem;
+  }
 
   function readConfig(search) {
     var p = new URLSearchParams(search);
     var start = parseDay(p.get('start'));
     var end = parseDay(p.get('end'));
-    if (start === null) start = parseDay(DEFAULTS.start);
-    if (end === null) end = parseDay(DEFAULTS.end);
-    if (end <= start) {
-      start = parseDay(DEFAULTS.start);
-      end = parseDay(DEFAULTS.end);
+    var school, next, semName = '';
+    // 학기 날짜는 학사일정에서 자동으로 (예전 링크의 start/end는 그대로 존중)
+    var auto = start === null || end === null || end <= start;
+    if (auto) {
+      school = DEFAULT_SCHOOL;
+      var sem = autoSemester(school, todayKST());
+      if (sem) {
+        start = sem.start; end = sem.end; next = sem.next; semName = sem.name;
+      } else {
+        start = parseDay(DEFAULTS.start); end = parseDay(DEFAULTS.end); next = null;
+      }
+    } else {
+      school = p.get('school') === 'inu' ? 'inu' : '';
+      next = parseDay(p.get('next'));
     }
+    if (next === null || next <= end) next = estimateNext(end, school);
     var theme = THEMES.indexOf(p.get('theme')) >= 0 ? p.get('theme') : DEFAULTS.theme;
     var size = SIZES.indexOf(p.get('size')) >= 0 ? p.get('size') : DEFAULTS.size;
     var debugWeek = null;
     if (p.has('debugWeek')) {
       var w = parseInt(p.get('debugWeek'), 10);
-      if (isFinite(w)) debugWeek = clamp(w, 0, 17);
+      if (isFinite(w)) debugWeek = clamp(w, 0, VACATION_WEEK);
     }
     var debugRain = p.get('debugRain') === '1';
-    return { start: start, end: end, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
+    return { auto: auto, semName: semName, start: start, end: end, next: next, school: school, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
   }
 
   function buildQuery(cfg) {
-    var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) + '&theme=' + cfg.theme + '&size=' + cfg.size;
+    if (cfg.auto) {
+      var a = 'theme=' + cfg.theme + '&size=' + cfg.size;
+      if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) a += '&debugWeek=' + cfg.debugWeek;
+      if (cfg.debugRain) a += '&debugRain=1';
+      return a;
+    }
+    var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
+      (cfg.next ? '&next=' + formatDay(cfg.next) : '') + (cfg.school ? '&school=' + cfg.school : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
     if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) q += '&debugWeek=' + cfg.debugWeek;
     if (cfg.debugRain) q += '&debugRain=1';
     return q;
@@ -79,13 +162,17 @@
 
   function computeState(cfg, today) {
     var totalWeeks = Math.max(1, Math.ceil((cfg.end - cfg.start) / 7));
-    var s = { totalWeeks: totalWeeks, start: cfg.start, end: cfg.end };
+    var s = { totalWeeks: totalWeeks, start: cfg.start, end: cfg.end, next: cfg.next, season: seasonOf(cfg.end) };
+    var vacStart = cfg.end + BLOOM_DAYS;
+    s.school = cfg.school;
 
     if (cfg.debugWeek !== null) {
       // 미리보기: 해당 주차의 첫날로 가정
       var w = cfg.debugWeek;
       if (w === 0) today = cfg.start - 5;
-      else if (w >= 17) today = cfg.end;
+      // 방학 미리보기: 지금이 종강 뒤면 진짜 오늘 날짜로, 아니면 방학 한가운데로 가정
+      else if (w >= VACATION_WEEK) { if (today < cfg.end || today >= cfg.next) today = cfg.end + Math.floor((cfg.next - cfg.end) / 2); }
+      else if (w === 17) today = cfg.end;
       else today = Math.min(cfg.start + Math.round((w - 1) * totalWeeks / 16) * 7, cfg.end - 1);
     }
 
@@ -94,6 +181,17 @@
       s.stage = 'before';
       s.dStart = cfg.start - today;
       s.progress = 0;
+      return s;
+    }
+    s.today = today;
+    var forceVacation = cfg.debugWeek !== null && cfg.debugWeek >= VACATION_WEEK;
+    if ((today >= vacStart || (forceVacation && today >= cfg.end)) && cfg.next > cfg.end) {
+      s.phase = 'vacation';
+      s.stage = 'vacation';
+      s.vacDay = today - cfg.end;
+      s.dNext = Math.max(0, cfg.next - today);
+      s.vacRatio = clamp((today - cfg.end) / (cfg.next - cfg.end), 0, 1);
+      s.progress = clamp(Math.ceil(s.vacRatio * BAR_CELLS), 1, BAR_CELLS);
       return s;
     }
     if (today >= cfg.end) {
@@ -136,6 +234,44 @@
     return STAGE_TEXT.bud;
   }
 
+  var VACATION_TEXT = {
+    winter: [
+      { bubble: '이불 밖은 위험해 🛌', tip: '겨울방학 시작! 이번 주는 푹 자도 괜찮아요.' },
+      { bubble: '귤 까먹는 중 🍊', tip: '따뜻한 데서 귤 까먹으며 충전 중이에요.' },
+      { bubble: '눈사람 만들러 갈래? ⛄', tip: '씨앗이 다음 학기를 위해 몰래 힘을 모으고 있어요.' },
+      { bubble: '새 학기 준비 슬슬 🎒', tip: '방학이 반 넘게 지났어요. 수강신청 일정도 한번 확인해 둬요.' }
+    ],
+    summer: [
+      { bubble: '선풍기 앞이 최고 🌀', tip: '여름방학 시작! 이번 주는 푹 쉬어도 괜찮아요.' },
+      { bubble: '수박 먹는 중 🍉', tip: '시원한 데서 수박 먹으며 충전 중이에요.' },
+      { bubble: '바다 가고 싶다 🏖️', tip: '씨앗이 다음 학기를 위해 몰래 힘을 모으고 있어요.' },
+      { bubble: '새 학기 준비 슬슬 🎒', tip: '방학이 반 넘게 지났어요. 수강신청 일정도 한번 확인해 둬요.' }
+    ],
+    soon: { bubble: '개강… 벌써? 😳', tip: '곧 개강이에요. 씨앗을 다시 심을 준비를 해요.' },
+    today: { bubble: '오늘 개강! 🌱', tip: '새 학기 링크를 만들어 씨앗을 다시 심어 주세요.' }
+  };
+
+  function vacationTexts(s) {
+    var name = s.season === 'winter' ? '겨울방학' : '여름방학';
+    var t = s.dNext === 0 ? VACATION_TEXT.today
+      : s.dNext <= 14 ? VACATION_TEXT.soon
+      : VACATION_TEXT[s.season][Math.min(3, Math.floor(s.vacRatio * 4))];
+    var dLabel = s.dNext === 0 ? '개강!' : 'D-' + s.dNext;
+    return {
+      emoji: s.season === 'winter' ? '⛄' : '🏖️',
+      bubble: t.bubble,
+      tip: t.tip,
+      exam: null,
+      label: '개강까지',
+      big: dLabel,
+      title: (s.season === 'winter' ? '❄️ ' : '☀️ ') + '개강 ' + dLabel,
+      pill: name + ' ' + s.vacDay + '일째',
+      compact: '개강 ' + dLabel + ' · ' + name,
+      mini: '개강 ' + dLabel + ' · ' + name,
+      percent: '방학 ' + Math.round(s.vacRatio * 100) + '% 지남'
+    };
+  }
+
   function examOf(s) {
     if (s.stage === 8) return { cls: 'mid', text: '중간고사' };
     if (s.stage === 15) return { cls: 'final', text: '기말고사' };
@@ -143,6 +279,7 @@
   }
 
   function texts(s) {
+    if (s.phase === 'vacation') return vacationTexts(s);
     var t = stageText(s.stage);
     var o = { emoji: t.emoji, bubble: t.bubble, tip: t.tip, exam: examOf(s) };
     if (s.phase === 'before') {
@@ -186,7 +323,7 @@
     var h = '<div class="bar ' + (cls || '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + BAR_CELLS + '" aria-valuenow="' + s.progress + '">';
     for (var i = 1; i <= BAR_CELLS; i++) {
       var c = i < s.progress || (s.phase === 'bloom') ? 'done' : (i === s.progress ? 'now' : '');
-      if (i === 8 || i === 15) c += ' exam';
+      if ((i === 8 || i === 15) && s.phase !== 'vacation') c += ' exam';
       h += '<i class="' + c + '"></i>';
     }
     return h + '</div>';
@@ -197,12 +334,56 @@
   }
 
   function pillHTML(s, o) {
-    var cls = s.phase === 'bloom' ? 'bloom' : (o.exam ? o.exam.cls : '');
+    var cls = s.phase === 'bloom' || s.phase === 'vacation' ? s.phase : (o.exam ? o.exam.cls : '');
     return '<span class="pill ' + cls + '">' + esc(o.pill) + '</span>';
   }
 
+  function shortDate(n) {
+    var d = new Date(n * DAY_MS);
+    return (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+  }
+
+  // 방학 화면: 다가오는 학교 일정
+  function scheduleHTML(s) {
+    if (s.phase !== 'vacation' || !s.school) return '';
+    var list = upcomingEvents(s.school, s.today, 3);
+    if (!list.length) return '';
+    var name = global.JonggangSchedule[s.school].name;
+    return '<div class="sched"><div class="sched-title">다가오는 ' + esc(name) + ' 일정</div><ul>' +
+      list.map(function (e) {
+        var d = e.start - s.today;
+        var chip = 'D-' + d;
+        var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
+        return '<li class="' + (e.opening ? 'is-open' : '') + '">' +
+          '<span class="sched-date">' + date + '</span>' +
+          '<span class="sched-name">' + esc(e.title) + '</span>' +
+          '<span class="sched-d">' + chip + '</span></li>';
+      }).join('') + '</ul></div>';
+  }
+
+  // 가로형: 가장 가까운 학교 일정 한 줄
+  function nextEventHTML(s) {
+    if (!s.school) return '';
+    var e = upcomingEvents(s.school, s.today, 1)[0];
+    if (!e) return '';
+    var d = e.start - s.today;
+    var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
+    return '<div class="w-next"><span class="w-next-date">' + date + '</span>' +
+      '<span class="w-next-name">' + esc(e.title) + '</span>' +
+      '<span class="w-next-d">D-' + d + '</span></div>';
+  }
+
+  // 진행 중인 일정: 알약 옆 작은 표시 (예: "📚 동계 계절학기 ~1/13")
+  function ongoingHTML(s, cls) {
+    if (!s.school) return '';
+    var e = ongoingEvent(s.school, s.today);
+    if (!e) return '';
+    return '<span class="ongoing ' + (cls || '') + '" title="진행 중">' +
+      '<i class="ongoing-dot" aria-hidden="true"></i>' + esc(e.title) + ' <span class="ongoing-end">~' + shortDate(e.end) + '</span></span>';
+  }
+
   function plantHTML(s, o, cls) {
-    return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble) + '</div>';
+    return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble, { season: s.season }) + '</div>';
   }
 
   var RENDERERS = {
@@ -211,8 +392,9 @@
         '<div class="w-info">' +
         '<div class="label">' + esc(o.label) + badgeHTML(o.exam) + '</div>' +
         '<div class="big' + (s.phase === 'bloom' ? ' is-bloom' : '') + '">' + esc(o.big) + '</div>' +
-        '<div class="w-meta">' + pillHTML(s, o) + '<span class="percent">' + esc(o.percent) + '</span></div>' +
+        '<div class="w-meta">' + pillHTML(s, o) + (ongoingHTML(s) || '<span class="percent">' + esc(o.percent) + '</span>') + '</div>' +
         barHTML(s) +
+        nextEventHTML(s) +
         '</div>';
     },
     square: function (s, o) {
@@ -225,17 +407,21 @@
         '<span class="m-text">' + esc(o.mini) + '</span>' + badgeHTML(o.exam) + '</div>' + barHTML(s, 'm-bar');
     },
     full: function (s, o, cfg) {
-      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, theme: cfg.theme, size: cfg.size, debugWeek: null });
+      var editHref = '?edit=1&' + buildQuery({ auto: cfg.auto, start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: cfg.theme, size: cfg.size, debugWeek: null });
       return '<header class="f-head"><span>종강 D-day 식물 키우기</span>' +
         '<a class="f-gear" href="' + editHref + '" target="_top" aria-label="설정 바꾸기">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a></header>' +
         '<h1 class="f-title">' + esc(o.title) + '</h1>' +
-        '<div class="f-pill">' + pillHTML(s, o) + '</div>' +
+        '<div class="f-pill">' + pillHTML(s, o) + ongoingHTML(s) + '</div>' +
         '<div class="bubble">' + esc(o.bubble) + '</div>' +
         '<div class="f-plant">' + plantHTML(s, o) + '</div>' +
         '<div class="f-bottom">' + barHTML(s) +
-        '<div class="f-range"><span>' + koreanDate(s.start) + ' 개강</span><span class="arrow">→</span><span>' + koreanDate(s.end) + ' 종강</span></div>' +
-        '<div class="tip ' + (o.exam ? 'tip-exam' : '') + '"><span aria-hidden="true">' + (o.exam ? '⏰' : '🌿') + '</span>' + esc(o.tip) + '</div>' +
+        (s.phase === 'vacation'
+          ? '<div class="f-range"><span>' + koreanDate(s.end) + ' 종강</span><span class="arrow">→</span><span>' + koreanDate(s.next) + ' 개강</span></div>'
+          : '<div class="f-range"><span>' + koreanDate(s.start) + ' 개강</span><span class="arrow">→</span><span>' + koreanDate(s.end) + ' 종강</span></div>') +
+        scheduleHTML(s) +
+        '<div class="tip ' + (o.exam ? 'tip-exam' : s.phase === 'vacation' ? 'tip-vacation' : '') + '"><span aria-hidden="true">' +
+        (o.exam ? '⏰' : s.phase === 'vacation' ? (s.season === 'winter' ? '❄️' : '☀️') : '🌿') + '</span>' + esc(o.tip) + '</div>' +
         '</div>';
     }
   };
@@ -262,14 +448,17 @@
     if (meta) meta.setAttribute('content', cfg.theme === 'dark' ? '#191919' : '#F8F4EC');
 
     function render() {
+      if (cfg.auto) cfg = readConfig(location.search); // 학기가 바뀌면 자동으로 다음 학기로
       var s = computeState(cfg, todayKST());
       var mode = pickMode(cfg.size);
-      var key = mode + '|' + s.stage + '|' + (s.dday || s.dStart || s.afterDays) + '|' + s.week;
+      var key = mode + '|' + s.stage + '|' + (s.dday || s.dStart || s.afterDays || s.vacDay) + '|' + s.week;
       if (key === last) return;
       last = key;
       var o = texts(s);
       root.setAttribute('data-mode', mode);
       root.setAttribute('data-phase', s.phase);
+      root.setAttribute('data-season', s.season);
+      root.toggleAttribute('data-has-next', !!s.school);
       root.innerHTML = RENDERERS[mode](s, o, cfg);
       root.setAttribute('aria-label', o.mini + (o.exam ? ' · ' + o.exam.text : ''));
       document.title = o.mini + ' · 종강 식물';
@@ -304,17 +493,14 @@
   function initGenerator() {
     var $ = function (id) { return document.getElementById(id); };
     var cfg = readConfig(location.search);
-    var startEl = $('f-start');
-    var endEl = $('f-end');
     var weekEl = $('f-week');
     var linkEl = $('f-link');
-    var errEl = $('f-error');
     var stage = $('stage');
     var copyBtn = $('copy-btn');
     var copyLabel = copyBtn.textContent;
 
-    startEl.value = formatDay(cfg.start);
-    endEl.value = formatDay(cfg.end);
+    // 사용자 링크는 항상 학사일정 자동 모드
+    cfg = readConfig('');
     setRadio('theme', cfg.theme);
     setRadio('size', cfg.size === 'full' ? 'auto' : cfg.size);
     setRadio('pagebg', cfg.theme === 'dark' ? 'dark' : 'light');
@@ -323,7 +509,7 @@
     for (var i = 1; i <= 16; i++) {
       opts += '<option value="' + i + '">' + i + '주차' + (i === 8 ? ' · 중간고사' : i === 15 ? ' · 기말고사' : '') + '</option>';
     }
-    weekEl.innerHTML = opts + '<option value="17">종강 (만개)</option>';
+    weekEl.innerHTML = opts + '<option value="17">종강 (만개)</option><option value="' + VACATION_WEEK + '">방학</option>';
 
     if (location.protocol === 'file:') $('local-warn').hidden = false;
 
@@ -338,19 +524,12 @@
 
     var timer = null;
     function update() {
-      var start = parseDay(startEl.value);
-      var end = parseDay(endEl.value);
-      var ok = start !== null && end !== null && end > start;
-      errEl.hidden = ok;
-      copyBtn.disabled = !ok;
-      if (!ok) return;
-
-      var c = { start: start, end: end, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
+      var c = { auto: true, start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
       var base = location.href.split(/[?#]/)[0];
       linkEl.value = base + '?' + buildQuery(c);
 
-      var total = Math.ceil((end - start) / 7);
-      $('f-summary').textContent = koreanDate(start) + ' → ' + koreanDate(end) + ' · 총 ' + total + '주 (' + (end - start) + '일)';
+      $('f-summary').textContent = '🏫 인천대 학사일정 기준으로 자동 설정돼요 · ' + (cfg.semName ? cfg.semName + ' ' : '') +
+        koreanDate(cfg.start) + ' 개강 → ' + koreanDate(cfg.end) + ' 종강 · 다음 개강 ' + koreanDate(cfg.next);
 
       stage.setAttribute('data-page', getRadio('pagebg'));
       stage.setAttribute('data-size', c.size);

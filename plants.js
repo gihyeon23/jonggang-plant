@@ -1,7 +1,8 @@
 /*
  * 종강 식물 SVG
  * JonggangPlant.render(stage) → SVG 문자열
- * stage: 'before' | 1 ~ 16 | 'bloom'
+ * stage: 'before' | 1 ~ 16 | 'bloom' | 'vacation'
+ * opts.season: 'winter' | 'summer' (방학 단계에서만 사용)
  * 색상은 전부 CSS 클래스(.p-*)로 입히므로 테마에 따라 자동으로 바뀝니다.
  */
 (function (global) {
@@ -29,7 +30,9 @@
     14: { h: 67, leaves: 6, len: 17, bud: 1 },
     15: { h: 67, leaves: 6, len: 17, bud: 1, nervous: true },
     16: { h: 69, leaves: 6, len: 17, open: true },
-    bloom: { h: 69, leaves: 6, len: 17, flower: true }
+    bloom: { h: 69, leaves: 6, len: 17, flower: true },
+    // 방학: 꽃이 지고 다음 학기 씨앗이 맺힘
+    vacation: { h: 60, leaves: 4, len: 15, pod: true }
   };
 
   /* ---------- 줄기(2차 베지어) ---------- */
@@ -121,6 +124,22 @@
     return s;
   }
 
+  // 다음 학기 씨앗 꼬투리 (중심이 원점). 겨울엔 털모자를 씀
+  function seedPod(winter) {
+    var s = '<g class="p-pod-wrap">' +
+      '<path class="p-sepal" d="M0 6 C-6 6 -8 2 -7 -1 C-4 1 -2 2 0 2 C2 2 4 1 7 -1 C8 2 6 6 0 6Z"/>' +
+      '<ellipse class="p-seed" cx="0" cy="-4" rx="8.5" ry="9.5"/>' +
+      '<path class="p-seed-shine" d="M-5 -8 q2 -3.5 5.5 -4"/>' +
+      '<path class="p-face" d="M-4.4 -2.6 q1.3 1.1 2.6 0 M1.8 -2.6 q1.3 1.1 2.6 0"/>' +
+      '<ellipse class="p-blush" cx="-5" cy="0.4" rx="1.6" ry="0.9"/><ellipse class="p-blush" cx="5" cy="0.4" rx="1.6" ry="0.9"/>';
+    if (winter) {
+      s += '<path class="p-hat" d="M-8.6 -8 C-8.6 -17 8.6 -17 8.6 -8 Z"/>' +
+        '<rect class="p-hat-band" x="-9.6" y="-9.6" width="19.2" height="4" rx="2"/>' +
+        '<circle class="p-hat-pom" cx="0" cy="-17" r="2.8"/>';
+    }
+    return s + '</g>';
+  }
+
   function pollen(x, y) {
     var dots = [
       [-14, -4, 0, -6], [12, -8, 0.5, 7], [-6, -18, 1.1, -4], [16, 4, 1.6, 9],
@@ -141,12 +160,19 @@
 
   /* ---------- 화분 ---------- */
 
-  function pot(face) {
+  function pot(face, winter) {
     var s = '<g class="p-pot-group">' +
       '<path class="p-pot" d="M33 107 L87 107 L81.5 143 Q81 147 77 147 L43 147 Q39 147 38.5 143 Z"/>' +
       '<path class="p-shade" d="M74 107 L87 107 L81.5 143 Q81 147 77 147 L71 147 Z"/>' +
       '<rect class="p-rim" x="28" y="97" width="64" height="12" rx="5"/>' +
       '<ellipse class="p-soil" cx="60" cy="99.5" rx="27" ry="3"/>';
+    if (winter) {
+      // 화분 목도리 + 테두리에 쌓인 눈
+      s += '<path class="p-scarf" d="M34.2 111 L85.8 111 L85 116.5 L35 116.5 Z"/>' +
+        '<path class="p-scarf-tail" d="M76 114 L80 114 L82.5 127 Q80.5 128.5 78.5 127 Z"/>' +
+        '<path class="p-scarf-line" d="M42 111.6 v4.4 M50 111.6 v4.4 M58 111.6 v4.4 M66 111.6 v4.4"/>' +
+        '<path class="p-snow-cap" d="M28.5 99 Q28 94.5 33 94.8 Q38 92.6 43 94.6 Q50 92.8 56 94.4 Q63 92.4 69 94.5 Q76 92.6 82 94.6 Q91.5 94 91.5 99 Z"/>';
+    }
 
     // 화분 얼굴
     var eyes = '<circle class="p-face-fill" cx="52" cy="124" r="1.7"/><circle class="p-face-fill" cx="68" cy="124" r="1.7"/>';
@@ -164,6 +190,11 @@
       case 'nervous':
         eyes = '<circle class="p-face-fill" cx="52" cy="124" r="1.3"/><circle class="p-face-fill" cx="68" cy="124" r="1.3"/>';
         mouth = '<ellipse class="p-face-fill" cx="60" cy="130" rx="1.6" ry="1.9"/>';
+        break;
+      case 'cozy':
+        eyes = '<path class="p-face" d="M50 124 q2 1.8 4 0 M66 124 q2 1.8 4 0"/>';
+        mouth = '<path class="p-face" d="M57 128.5 Q60 131 63 128.5"/>';
+        blush = '<ellipse class="p-blush p-blush-strong" cx="47" cy="128" rx="3.4" ry="2"/><ellipse class="p-blush p-blush-strong" cx="73" cy="128" rx="3.4" ry="2"/>';
         break;
       case 'happy':
         eyes = '<path class="p-face" d="M50 125 q2 -2.8 4 0 M66 125 q2 -2.8 4 0"/>';
@@ -250,6 +281,9 @@
     if (cfg.flower) {
       s += '<g transform="translate(' + r(top.x) + ' ' + r(top.y - 4) + ')">' + flower() + '</g>';
     }
+    if (cfg.pod) {
+      s += '<g transform="translate(' + r(top.x) + ' ' + r(top.y - 4) + ')">' + seedPod(cfg.winter) + '</g>';
+    }
     return { svg: s, top: top };
   }
 
@@ -258,6 +292,7 @@
     if (stage === 8) return 'worried';
     if (stage === 15) return 'nervous';
     if (stage === 'bloom') return 'happy';
+    if (stage === 'vacation') return 'cozy';
     return 'smile';
   }
 
@@ -273,6 +308,20 @@
     return s + '</g>';
   }
 
+  // 겨울 눈. heavy면 정각 비 대신 쏟아지는 눈 (data-rain일 때만 보임)
+  function snow(heavy) {
+    // [x, 시작 지연(s), 크기, 흔들림(px)]
+    var flakes = heavy
+      ? [[30, 0, 1.6, 5], [40, 0.5, 2, -4], [50, 1.1, 1.4, 6], [60, 0.2, 1.9, -5], [70, 0.8, 1.5, 4], [80, 1.4, 2, -6], [90, 0.4, 1.4, 5],
+         [35, 1.7, 1.8, -3], [55, 2.1, 1.6, 4], [75, 2.4, 1.8, -4], [85, 1.9, 1.5, 3], [45, 2.7, 1.9, -5]]
+      : [[22, 0, 1.4, 5], [44, 2.2, 1.1, -4], [78, 1.1, 1.5, 6], [98, 3.1, 1.2, -5], [62, 4, 1, 4]];
+    var s = '<g class="' + (heavy ? 'p-rain p-snow-heavy' : 'p-snow') + '" aria-hidden="true">';
+    flakes.forEach(function (f) {
+      s += '<circle class="p-flake" style="--d:' + f[1] + 's;--dx:' + f[3] + 'px" cx="' + f[0] + '" cy="-6" r="' + f[2] + '"/>';
+    });
+    return s + '</g>';
+  }
+
   // 다크 모드에서 식물 뒤에 깔리는 은은한 빛 (라이트에선 투명)
   var glowSeq = 0;
   function glow() {
@@ -283,7 +332,8 @@
       '<ellipse cx="60" cy="96" rx="70" ry="66" fill="url(#' + id + ')"/>';
   }
 
-  function render(stage, label) {
+  function render(stage, label, opts) {
+    var winter = stage === 'vacation' && opts && opts.season === 'winter';
     var body = '';
     var front = '';
     var extra = '';
@@ -293,6 +343,7 @@
       front = sleepingSeed();
     } else {
       var cfg = STAGES[stage] || STAGES[16];
+      if (cfg.pod) cfg = { h: cfg.h, leaves: cfg.leaves, len: cfg.len, pod: true, winter: winter };
       var p = plant(cfg);
       body = '<g class="p-sway' + (cfg.wilt ? ' p-sway-tired' : '') + '">' + p.svg + '</g>';
       if (cfg.flower) extra = pollen(p.top.x, p.top.y - 4);
@@ -300,7 +351,8 @@
     return '<svg class="plant-svg" viewBox="0 0 120 150" preserveAspectRatio="xMidYMax meet" role="img" aria-label="' + (label || '식물') + '" xmlns="http://www.w3.org/2000/svg">' +
       glow() +
       '<ellipse class="p-ground" cx="60" cy="147.5" rx="30" ry="2.5"/>' +
-      pot(faceFor(stage)) + body + front + extra + rain() +
+      (winter ? snow(false) : '') +
+      pot(faceFor(stage), winter) + body + front + extra + (winter ? snow(true) : rain()) +
       '</svg>';
   }
 

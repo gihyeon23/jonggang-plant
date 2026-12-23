@@ -76,6 +76,14 @@ body {
   --packet-label: #FFFFFF;
   --sweat: #9CD2F0;
   --rain: #7FBDE3;
+  --snow: #FFFFFF;
+  --snow-edge: #C9DDEB;
+  --scarf: #E46B6B;
+  --scarf-line: rgba(255, 255, 255, 0.55);
+  --hat: #7FA8D9;
+  --hat-band: #F2F2F2;
+  --winter-bg: #E3EEF8;
+  --winter-text: #4A78A8;
   --pollen: #F4C947;
   --ground: rgba(80, 60, 30, 0.07);
   --glow: transparent;
@@ -128,6 +136,14 @@ body {
   --packet-label: #FBF6EC;
   --pollen: #F5D26A;
   --rain: #9ACFF0;
+  --snow: #F4F8FC;
+  --snow-edge: #8FA9BF;
+  --scarf: #D86464;
+  --scarf-line: rgba(255, 255, 255, 0.4);
+  --hat: #6E95C6;
+  --hat-band: #DADFE5;
+  --winter-bg: #23303D;
+  --winter-text: #A9CBEF;
   --ground: rgba(255, 255, 255, 0.06);
   --glow: #FFE6BD;
   --glow-opacity: 0.22;
@@ -158,6 +174,8 @@ body {
     --final-text: #EFA2C6;
     --bloom-bg: rgba(242, 207, 107, 0.15);
     --bloom-text: #F2CF6B;
+    --winter-bg: rgba(169, 203, 239, 0.14);
+    --winter-text: #A9CBEF;
     --glow: #FFE6BD;
     --glow-opacity: 0.14;
   }
@@ -223,6 +241,8 @@ html.is-widget body {
 .pill.mid, .badge.mid { background: var(--mid-bg); color: var(--mid-text); }
 .pill.final, .badge.final { background: var(--final-bg); color: var(--final-text); }
 .pill.bloom { background: var(--bloom-bg); color: var(--bloom-text); }
+.pill.vacation, .tip-vacation { background: var(--winter-bg); color: var(--winter-text); }
+.widget[data-season="summer"] .pill.vacation, .widget[data-season="summer"] .tip-vacation { background: var(--bloom-bg); color: var(--bloom-text); }
 .badge { font-size: 11px; padding: 4px 7px; }
 
 /* ---------- 가로형 ---------- */
@@ -280,6 +300,46 @@ html.is-widget body {
 @media (max-width: 300px) {
   .w-meta .percent { display: none; }
 }
+
+/* 가로형: 다가오는 학교 일정 한 줄 */
+.w-next {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 3.8vh;
+  padding-top: 3.2vh;
+  border-top: 1px dashed var(--border);
+  font-size: clamp(10px, min(6.4vh, 3.2vw), 14px);
+  color: var(--text);
+  white-space: nowrap;
+  min-width: 0;
+}
+.w-next-date { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.w-next-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.w-next-d {
+  flex: none; font-size: 0.85em; font-weight: 700; padding: 0.25em 0.6em; border-radius: 99px;
+  background: var(--winter-bg); color: var(--winter-text);
+}
+/* 일정이 들어가면 위쪽 여백을 조금 줄여서 비율 유지 */
+.widget[data-mode="wide"][data-has-next] .w-info .big { margin: 0.3vh 0 2.6vh; font-size: clamp(22px, min(22vh, 12vw), 68px); }
+.widget[data-mode="wide"][data-has-next] .w-meta { margin-bottom: 3.6vh; }
+@media (max-height: 150px) { .w-next { display: none; } }
+@media (max-width: 300px) { .w-next-date { display: none; } }
+
+/* 진행 중인 학교 일정 (알약 옆) */
+.ongoing {
+  display: inline-flex; align-items: center; gap: 0.4em; min-width: 0;
+  font-size: clamp(10px, min(6.2vh, 3.2vw), 14px); color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ongoing-dot {
+  flex: none; width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--cell-now);
+  animation: now-pulse 2.4s ease-in-out infinite;
+}
+.ongoing-end { font-variant-numeric: tabular-nums; }
+.f-pill { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.f-pill .ongoing { font-size: 12.5px; }
+@media (max-width: 300px) { .w-meta .ongoing { display: none; } }
 
 /* ---------- 정사각형 ---------- */
 
@@ -389,6 +449,15 @@ html.is-widget body {
 }
 .f-plant { flex: 1; min-height: 120px; width: 100%; max-width: 360px; padding: 2vh 0 1vh; }
 .f-bottom { width: 100%; max-width: 420px; }
+.sched { text-align: left; margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: var(--bubble-bg); border: 1px solid var(--border); }
+.sched-title { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.sched ul { list-style: none; margin: 0; padding: 0; }
+.sched li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 0; }
+.sched-date { min-width: 74px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sched-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sched-d { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--winter-bg); color: var(--winter-text); }
+.widget[data-season="summer"] .sched-d { background: var(--bloom-bg); color: var(--bloom-text); }
+.sched li.is-open .sched-name { color: var(--title); }
 .f-bottom .bar i { height: 9px; }
 .f-range {
   display: flex;
@@ -445,6 +514,20 @@ html.is-widget body {
 .p-packet-label { fill: var(--packet-label); }
 .p-packet-text { font: 800 7px var(--font); letter-spacing: 1px; fill: var(--pot); }
 .p-sweat { fill: var(--sweat); }
+
+/* 겨울 방학 */
+.p-scarf { fill: var(--scarf); }
+.p-scarf-tail { fill: var(--scarf); transform-box: fill-box; transform-origin: top center; animation: scarf-wave 3.6s ease-in-out infinite; }
+.p-scarf-line { fill: none; stroke: var(--scarf-line); stroke-width: 1; stroke-linecap: round; }
+.p-snow-cap { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 0.6; }
+.p-hat { fill: var(--hat); }
+.p-hat-band { fill: var(--hat-band); }
+.p-hat-pom { fill: var(--hat-band); }
+.p-blush-strong { opacity: 0.8; }
+.p-flake { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 0.4; opacity: 0; }
+.p-snow .p-flake { animation: snow-fall 7s linear var(--d) infinite; }
+.p-snow-heavy .p-flake { animation: snow-fall 3.2s linear var(--d) infinite; }
+.p-pod-wrap { animation: spin-slow 9s ease-in-out infinite; transform-box: fill-box; transform-origin: bottom center; }
 
 /* 정각 비 */
 .p-rain { display: none; }
@@ -531,6 +614,14 @@ html.is-widget body {
   88% { opacity: 0.8; }
   100% { transform: scale(1.4); opacity: 0; }
 }
+@keyframes snow-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 0.95; }
+  50% { transform: translate(var(--dx), 52px); }
+  88% { opacity: 0.95; }
+  100% { transform: translate(0, 104px); opacity: 0; }
+}
+@keyframes scarf-wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-9deg); } }
 @keyframes rain-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes now-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 
@@ -541,6 +632,7 @@ html.is-widget body {
   }
   .p-pollen { opacity: 0.8; }
   .p-drop { opacity: 0.6; }
+  .p-flake { opacity: 0.8; }
 }
 
 /* =========================================================
@@ -604,7 +696,7 @@ kbd {
   background: #7DAE89;
 }
 
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .field span, .seg legend, .select span {
   display: block;
   margin-bottom: 6px;
