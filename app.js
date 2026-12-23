@@ -63,9 +63,16 @@
 
   function upcomingEvents(school, today, n) {
     return schoolEvents(school)
-      .filter(function (e) { return e.end >= today; })
+      .filter(function (e) { return e.start > today; })
       .sort(function (x, y) { return x.start - y.start; })
       .slice(0, n);
+  }
+
+  // 지금 진행 중인 일정 (예: 계절학기, 수강신청 기간)
+  function ongoingEvent(school, today) {
+    return schoolEvents(school)
+      .filter(function (e) { return e.start <= today && today <= e.end && e.end > e.start; })
+      .sort(function (x, y) { return x.end - y.end; })[0] || null;
   }
 
   // 다음 개강일 추정: 학교 일정이 있으면 그 개강일, 없으면 겨울방학 3월 2일 / 여름방학 9월 1일
@@ -345,9 +352,9 @@
     return '<div class="sched"><div class="sched-title">다가오는 ' + esc(name) + ' 일정</div><ul>' +
       list.map(function (e) {
         var d = e.start - s.today;
-        var chip = d <= 0 ? '진행 중' : 'D-' + d;
+        var chip = 'D-' + d;
         var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
-        return '<li class="' + (d <= 0 ? 'is-now' : '') + (e.opening ? ' is-open' : '') + '">' +
+        return '<li class="' + (e.opening ? 'is-open' : '') + '">' +
           '<span class="sched-date">' + date + '</span>' +
           '<span class="sched-name">' + esc(e.title) + '</span>' +
           '<span class="sched-d">' + chip + '</span></li>';
@@ -361,9 +368,18 @@
     if (!e) return '';
     var d = e.start - s.today;
     var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
-    return '<div class="w-next' + (d <= 0 ? ' is-now' : '') + '"><span class="w-next-date">' + date + '</span>' +
+    return '<div class="w-next"><span class="w-next-date">' + date + '</span>' +
       '<span class="w-next-name">' + esc(e.title) + '</span>' +
-      '<span class="w-next-d">' + (d <= 0 ? '진행 중' : 'D-' + d) + '</span></div>';
+      '<span class="w-next-d">D-' + d + '</span></div>';
+  }
+
+  // 진행 중인 일정: 알약 옆 작은 표시 (예: "📚 동계 계절학기 ~1/13")
+  function ongoingHTML(s, cls) {
+    if (!s.school) return '';
+    var e = ongoingEvent(s.school, s.today);
+    if (!e) return '';
+    return '<span class="ongoing ' + (cls || '') + '" title="진행 중">' +
+      '<i class="ongoing-dot" aria-hidden="true"></i>' + esc(e.title) + ' <span class="ongoing-end">~' + shortDate(e.end) + '</span></span>';
   }
 
   function plantHTML(s, o, cls) {
@@ -376,7 +392,7 @@
         '<div class="w-info">' +
         '<div class="label">' + esc(o.label) + badgeHTML(o.exam) + '</div>' +
         '<div class="big' + (s.phase === 'bloom' ? ' is-bloom' : '') + '">' + esc(o.big) + '</div>' +
-        '<div class="w-meta">' + pillHTML(s, o) + '<span class="percent">' + esc(o.percent) + '</span></div>' +
+        '<div class="w-meta">' + pillHTML(s, o) + (ongoingHTML(s) || '<span class="percent">' + esc(o.percent) + '</span>') + '</div>' +
         barHTML(s) +
         nextEventHTML(s) +
         '</div>';
@@ -396,7 +412,7 @@
         '<a class="f-gear" href="' + editHref + '" target="_top" aria-label="설정 바꾸기">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a></header>' +
         '<h1 class="f-title">' + esc(o.title) + '</h1>' +
-        '<div class="f-pill">' + pillHTML(s, o) + '</div>' +
+        '<div class="f-pill">' + pillHTML(s, o) + ongoingHTML(s) + '</div>' +
         '<div class="bubble">' + esc(o.bubble) + '</div>' +
         '<div class="f-plant">' + plantHTML(s, o) + '</div>' +
         '<div class="f-bottom">' + barHTML(s) +
