@@ -13,7 +13,7 @@
   var WIDGET_KEYS = ['start', 'end', 'next', 'school', 'theme', 'size', 'debugWeek', 'debugRain'];
   var DAY_MS = 86400000;
   var BAR_CELLS = 16;
-  var BLOOM_DAYS = 7;     // 종강 후 만개 유지 기간, 그 뒤 방학 모드
+  var BLOOM_DAYS = 1;     // 종강 당일만 만개, 다음 날부터 방학 모드
   var VACATION_WEEK = 18; // 미리보기용 debugWeek 값
 
   /* ---------- 날짜 (모두 '일 번호' 정수로 다룸) ---------- */
