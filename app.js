@@ -163,7 +163,8 @@
       // 미리보기: 해당 주차의 첫날로 가정
       var w = cfg.debugWeek;
       if (w === 0) today = cfg.start - 5;
-      else if (w >= VACATION_WEEK) today = Math.max(vacStart, cfg.end + Math.floor((cfg.next - cfg.end) / 2));
+      // 방학 미리보기: 지금이 종강 뒤면 진짜 오늘 날짜로, 아니면 방학 한가운데로 가정
+      else if (w >= VACATION_WEEK) { if (today < cfg.end || today >= cfg.next) today = cfg.end + Math.floor((cfg.next - cfg.end) / 2); }
       else if (w === 17) today = cfg.end;
       else today = Math.min(cfg.start + Math.round((w - 1) * totalWeeks / 16) * 7, cfg.end - 1);
     }
@@ -176,7 +177,8 @@
       return s;
     }
     s.today = today;
-    if (today >= vacStart && cfg.next > vacStart) {
+    var forceVacation = cfg.debugWeek !== null && cfg.debugWeek >= VACATION_WEEK;
+    if ((today >= vacStart || (forceVacation && today >= cfg.end)) && cfg.next > cfg.end) {
       s.phase = 'vacation';
       s.stage = 'vacation';
       s.vacDay = today - cfg.end;
