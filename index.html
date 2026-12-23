@@ -12,11 +12,11 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="style.css?v=1.1">
+  <link rel="stylesheet" href="style.css?v=1.2">
   <script>
     // 첫 화면 깜빡임 방지: 위젯인지 생성 페이지인지 먼저 표시
     document.documentElement.className =
-      !/[?&]edit(=|&|$)/.test(location.search) && /[?&](start|end|theme|size|debugWeek)=/.test(location.search)
+      !/[?&]edit(=|&|$)/.test(location.search) && /[?&](start|end|next|theme|size|debugWeek)=/.test(location.search)
         ? 'is-widget' : 'is-generator';
   </script>
 </head>
@@ -29,7 +29,7 @@
     <header class="gen-head">
       <div class="gen-logo" aria-hidden="true">🌱</div>
       <h1>종강 D-day 식물 위젯</h1>
-      <p>개강일부터 매주 한 단계씩 자라서, 종강일에 꽃이 활짝 피어요.<br>노션 페이지에 <kbd>/embed</kbd>로 붙여 쓰세요.</p>
+      <p>개강일부터 매주 한 단계씩 자라서, 종강일에 꽃이 활짝 피어요. 방학엔 다음 학기 씨앗을 품고 쉬어요.<br>노션 페이지에 <kbd>/embed</kbd>로 붙여 쓰세요.</p>
     </header>
 
     <section class="card">
@@ -37,6 +37,7 @@
       <div class="fields">
         <label class="field"><span>개강일</span><input type="date" id="f-start" required></label>
         <label class="field"><span>종강일</span><input type="date" id="f-end" required></label>
+        <label class="field"><span>다음 개강일 <small>(방학 D-day용)</small></span><input type="date" id="f-next"></label>
       </div>
       <p class="summary" id="f-summary"></p>
       <p class="error" id="f-error" hidden>종강일은 개강일보다 뒤여야 해요.</p>
@@ -128,7 +129,7 @@
     </section>
   </div>
 
-  <script src="plants.js?v=1.1"></script>
-  <script src="app.js?v=1.1"></script>
+  <script src="plants.js?v=1.2"></script>
+  <script src="app.js?v=1.2"></script>
 </body>
 </html>

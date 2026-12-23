@@ -76,6 +76,14 @@ body {
   --packet-label: #FFFFFF;
   --sweat: #9CD2F0;
   --rain: #7FBDE3;
+  --snow: #FFFFFF;
+  --snow-edge: #C9DDEB;
+  --scarf: #E46B6B;
+  --scarf-line: rgba(255, 255, 255, 0.55);
+  --hat: #7FA8D9;
+  --hat-band: #F2F2F2;
+  --winter-bg: #E3EEF8;
+  --winter-text: #4A78A8;
   --pollen: #F4C947;
   --ground: rgba(80, 60, 30, 0.07);
   --glow: transparent;
@@ -128,6 +136,14 @@ body {
   --packet-label: #FBF6EC;
   --pollen: #F5D26A;
   --rain: #9ACFF0;
+  --snow: #F4F8FC;
+  --snow-edge: #8FA9BF;
+  --scarf: #D86464;
+  --scarf-line: rgba(255, 255, 255, 0.4);
+  --hat: #6E95C6;
+  --hat-band: #DADFE5;
+  --winter-bg: #23303D;
+  --winter-text: #A9CBEF;
   --ground: rgba(255, 255, 255, 0.06);
   --glow: #FFE6BD;
   --glow-opacity: 0.22;
@@ -158,6 +174,8 @@ body {
     --final-text: #EFA2C6;
     --bloom-bg: rgba(242, 207, 107, 0.15);
     --bloom-text: #F2CF6B;
+    --winter-bg: rgba(169, 203, 239, 0.14);
+    --winter-text: #A9CBEF;
     --glow: #FFE6BD;
     --glow-opacity: 0.14;
   }
@@ -223,6 +241,8 @@ html.is-widget body {
 .pill.mid, .badge.mid { background: var(--mid-bg); color: var(--mid-text); }
 .pill.final, .badge.final { background: var(--final-bg); color: var(--final-text); }
 .pill.bloom { background: var(--bloom-bg); color: var(--bloom-text); }
+.pill.vacation, .tip-vacation { background: var(--winter-bg); color: var(--winter-text); }
+.widget[data-season="summer"] .pill.vacation, .widget[data-season="summer"] .tip-vacation { background: var(--bloom-bg); color: var(--bloom-text); }
 .badge { font-size: 11px; padding: 4px 7px; }
 
 /* ---------- 가로형 ---------- */
@@ -446,6 +466,20 @@ html.is-widget body {
 .p-packet-text { font: 800 7px var(--font); letter-spacing: 1px; fill: var(--pot); }
 .p-sweat { fill: var(--sweat); }
 
+/* 겨울 방학 */
+.p-scarf { fill: var(--scarf); }
+.p-scarf-tail { fill: var(--scarf); transform-box: fill-box; transform-origin: top center; animation: scarf-wave 3.6s ease-in-out infinite; }
+.p-scarf-line { fill: none; stroke: var(--scarf-line); stroke-width: 1; stroke-linecap: round; }
+.p-snow-cap { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 0.6; }
+.p-hat { fill: var(--hat); }
+.p-hat-band { fill: var(--hat-band); }
+.p-hat-pom { fill: var(--hat-band); }
+.p-blush-strong { opacity: 0.8; }
+.p-flake { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 0.4; opacity: 0; }
+.p-snow .p-flake { animation: snow-fall 7s linear var(--d) infinite; }
+.p-snow-heavy .p-flake { animation: snow-fall 3.2s linear var(--d) infinite; }
+.p-pod-wrap { animation: spin-slow 9s ease-in-out infinite; transform-box: fill-box; transform-origin: bottom center; }
+
 /* 정각 비 */
 .p-rain { display: none; }
 [data-rain] .p-rain { display: inline; animation: rain-in 0.8s ease-out; }
@@ -531,6 +565,14 @@ html.is-widget body {
   88% { opacity: 0.8; }
   100% { transform: scale(1.4); opacity: 0; }
 }
+@keyframes snow-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 0.95; }
+  50% { transform: translate(var(--dx), 52px); }
+  88% { opacity: 0.95; }
+  100% { transform: translate(0, 104px); opacity: 0; }
+}
+@keyframes scarf-wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-9deg); } }
 @keyframes rain-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes now-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 
@@ -541,6 +583,7 @@ html.is-widget body {
   }
   .p-pollen { opacity: 0.8; }
   .p-drop { opacity: 0.6; }
+  .p-flake { opacity: 0.8; }
 }
 
 /* =========================================================
@@ -604,7 +647,7 @@ kbd {
   background: #7DAE89;
 }
 
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .field span, .seg legend, .select span {
   display: block;
   margin-bottom: 6px;

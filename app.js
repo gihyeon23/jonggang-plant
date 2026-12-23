@@ -9,9 +9,11 @@
   var DEFAULTS = { start: '2026-09-01', end: '2026-12-21', theme: 'light', size: 'auto' };
   var THEMES = ['light', 'dark', 'transparent'];
   var SIZES = ['auto', 'wide', 'square', 'mini', 'full'];
-  var WIDGET_KEYS = ['start', 'end', 'theme', 'size', 'debugWeek', 'debugRain'];
+  var WIDGET_KEYS = ['start', 'end', 'next', 'theme', 'size', 'debugWeek', 'debugRain'];
   var DAY_MS = 86400000;
   var BAR_CELLS = 16;
+  var BLOOM_DAYS = 7;     // 종강 후 만개 유지 기간, 그 뒤 방학 모드
+  var VACATION_WEEK = 18; // 미리보기용 debugWeek 값
 
   /* ---------- 날짜 (모두 '일 번호' 정수로 다룸) ---------- */
 
@@ -45,6 +47,25 @@
 
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
+  function monthOf(n) { return new Date(n * DAY_MS).getUTCMonth() + 1; }
+
+  // 다음 개강일 추정: 겨울방학이면 다음 해 3월 2일, 여름방학이면 9월 1일
+  function estimateNext(end) {
+    var d = new Date(end * DAY_MS);
+    var y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
+    var guess;
+    if (m >= 10) guess = Date.UTC(y + 1, 2, 2) / DAY_MS;
+    else if (m <= 3) guess = Date.UTC(y, 2, 2) / DAY_MS;
+    else guess = Date.UTC(y, 8, 1) / DAY_MS;
+    return guess > end + BLOOM_DAYS ? guess : end + 60;
+  }
+
+  // 종강 달로 계절 판단 (10~3월 종강 → 겨울방학)
+  function seasonOf(end) {
+    var m = monthOf(end);
+    return m >= 10 || m <= 3 ? 'winter' : 'summer';
+  }
+
   /* ---------- 설정 ---------- */
 
   function readConfig(search) {
@@ -57,19 +78,22 @@
       start = parseDay(DEFAULTS.start);
       end = parseDay(DEFAULTS.end);
     }
+    var next = parseDay(p.get('next'));
+    if (next === null || next <= end) next = estimateNext(end);
     var theme = THEMES.indexOf(p.get('theme')) >= 0 ? p.get('theme') : DEFAULTS.theme;
     var size = SIZES.indexOf(p.get('size')) >= 0 ? p.get('size') : DEFAULTS.size;
     var debugWeek = null;
     if (p.has('debugWeek')) {
       var w = parseInt(p.get('debugWeek'), 10);
-      if (isFinite(w)) debugWeek = clamp(w, 0, 17);
+      if (isFinite(w)) debugWeek = clamp(w, 0, VACATION_WEEK);
     }
     var debugRain = p.get('debugRain') === '1';
-    return { start: start, end: end, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
+    return { start: start, end: end, next: next, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
   }
 
   function buildQuery(cfg) {
-    var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) + '&theme=' + cfg.theme + '&size=' + cfg.size;
+    var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
+      (cfg.next ? '&next=' + formatDay(cfg.next) : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
     if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) q += '&debugWeek=' + cfg.debugWeek;
     if (cfg.debugRain) q += '&debugRain=1';
     return q;
@@ -79,13 +103,15 @@
 
   function computeState(cfg, today) {
     var totalWeeks = Math.max(1, Math.ceil((cfg.end - cfg.start) / 7));
-    var s = { totalWeeks: totalWeeks, start: cfg.start, end: cfg.end };
+    var s = { totalWeeks: totalWeeks, start: cfg.start, end: cfg.end, next: cfg.next, season: seasonOf(cfg.end) };
+    var vacStart = cfg.end + BLOOM_DAYS;
 
     if (cfg.debugWeek !== null) {
       // 미리보기: 해당 주차의 첫날로 가정
       var w = cfg.debugWeek;
       if (w === 0) today = cfg.start - 5;
-      else if (w >= 17) today = cfg.end;
+      else if (w >= VACATION_WEEK) today = Math.max(vacStart, cfg.end + Math.floor((cfg.next - cfg.end) / 2));
+      else if (w === 17) today = cfg.end;
       else today = Math.min(cfg.start + Math.round((w - 1) * totalWeeks / 16) * 7, cfg.end - 1);
     }
 
@@ -94,6 +120,15 @@
       s.stage = 'before';
       s.dStart = cfg.start - today;
       s.progress = 0;
+      return s;
+    }
+    if (today >= vacStart && cfg.next > vacStart) {
+      s.phase = 'vacation';
+      s.stage = 'vacation';
+      s.vacDay = today - cfg.end;
+      s.dNext = Math.max(0, cfg.next - today);
+      s.vacRatio = clamp((today - cfg.end) / (cfg.next - cfg.end), 0, 1);
+      s.progress = clamp(Math.ceil(s.vacRatio * BAR_CELLS), 1, BAR_CELLS);
       return s;
     }
     if (today >= cfg.end) {
@@ -136,6 +171,44 @@
     return STAGE_TEXT.bud;
   }
 
+  var VACATION_TEXT = {
+    winter: [
+      { bubble: '이불 밖은 위험해 🛌', tip: '겨울방학 시작! 이번 주는 푹 자도 괜찮아요.' },
+      { bubble: '귤 까먹는 중 🍊', tip: '따뜻한 데서 귤 까먹으며 충전 중이에요.' },
+      { bubble: '눈사람 만들러 갈래? ⛄', tip: '씨앗이 다음 학기를 위해 몰래 힘을 모으고 있어요.' },
+      { bubble: '새 학기 준비 슬슬 🎒', tip: '방학이 반 넘게 지났어요. 수강신청 일정도 한번 확인해 둬요.' }
+    ],
+    summer: [
+      { bubble: '선풍기 앞이 최고 🌀', tip: '여름방학 시작! 이번 주는 푹 쉬어도 괜찮아요.' },
+      { bubble: '수박 먹는 중 🍉', tip: '시원한 데서 수박 먹으며 충전 중이에요.' },
+      { bubble: '바다 가고 싶다 🏖️', tip: '씨앗이 다음 학기를 위해 몰래 힘을 모으고 있어요.' },
+      { bubble: '새 학기 준비 슬슬 🎒', tip: '방학이 반 넘게 지났어요. 수강신청 일정도 한번 확인해 둬요.' }
+    ],
+    soon: { bubble: '개강… 벌써? 😳', tip: '곧 개강이에요. 씨앗을 다시 심을 준비를 해요.' },
+    today: { bubble: '오늘 개강! 🌱', tip: '새 학기 링크를 만들어 씨앗을 다시 심어 주세요.' }
+  };
+
+  function vacationTexts(s) {
+    var name = s.season === 'winter' ? '겨울방학' : '여름방학';
+    var t = s.dNext === 0 ? VACATION_TEXT.today
+      : s.dNext <= 14 ? VACATION_TEXT.soon
+      : VACATION_TEXT[s.season][Math.min(3, Math.floor(s.vacRatio * 4))];
+    var dLabel = s.dNext === 0 ? '개강!' : 'D-' + s.dNext;
+    return {
+      emoji: s.season === 'winter' ? '⛄' : '🏖️',
+      bubble: t.bubble,
+      tip: t.tip,
+      exam: null,
+      label: '개강까지',
+      big: dLabel,
+      title: (s.season === 'winter' ? '❄️ ' : '☀️ ') + '개강 ' + dLabel,
+      pill: name + ' ' + s.vacDay + '일째',
+      compact: '개강 ' + dLabel + ' · ' + name,
+      mini: '개강 ' + dLabel + ' · ' + name,
+      percent: '방학 ' + Math.round(s.vacRatio * 100) + '% 지남'
+    };
+  }
+
   function examOf(s) {
     if (s.stage === 8) return { cls: 'mid', text: '중간고사' };
     if (s.stage === 15) return { cls: 'final', text: '기말고사' };
@@ -143,6 +216,7 @@
   }
 
   function texts(s) {
+    if (s.phase === 'vacation') return vacationTexts(s);
     var t = stageText(s.stage);
     var o = { emoji: t.emoji, bubble: t.bubble, tip: t.tip, exam: examOf(s) };
     if (s.phase === 'before') {
@@ -186,7 +260,7 @@
     var h = '<div class="bar ' + (cls || '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + BAR_CELLS + '" aria-valuenow="' + s.progress + '">';
     for (var i = 1; i <= BAR_CELLS; i++) {
       var c = i < s.progress || (s.phase === 'bloom') ? 'done' : (i === s.progress ? 'now' : '');
-      if (i === 8 || i === 15) c += ' exam';
+      if ((i === 8 || i === 15) && s.phase !== 'vacation') c += ' exam';
       h += '<i class="' + c + '"></i>';
     }
     return h + '</div>';
@@ -197,12 +271,12 @@
   }
 
   function pillHTML(s, o) {
-    var cls = s.phase === 'bloom' ? 'bloom' : (o.exam ? o.exam.cls : '');
+    var cls = s.phase === 'bloom' || s.phase === 'vacation' ? s.phase : (o.exam ? o.exam.cls : '');
     return '<span class="pill ' + cls + '">' + esc(o.pill) + '</span>';
   }
 
   function plantHTML(s, o, cls) {
-    return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble) + '</div>';
+    return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble, { season: s.season }) + '</div>';
   }
 
   var RENDERERS = {
@@ -225,7 +299,7 @@
         '<span class="m-text">' + esc(o.mini) + '</span>' + badgeHTML(o.exam) + '</div>' + barHTML(s, 'm-bar');
     },
     full: function (s, o, cfg) {
-      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, theme: cfg.theme, size: cfg.size, debugWeek: null });
+      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, next: cfg.next, theme: cfg.theme, size: cfg.size, debugWeek: null });
       return '<header class="f-head"><span>종강 D-day 식물 키우기</span>' +
         '<a class="f-gear" href="' + editHref + '" target="_top" aria-label="설정 바꾸기">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a></header>' +
@@ -234,8 +308,11 @@
         '<div class="bubble">' + esc(o.bubble) + '</div>' +
         '<div class="f-plant">' + plantHTML(s, o) + '</div>' +
         '<div class="f-bottom">' + barHTML(s) +
-        '<div class="f-range"><span>' + koreanDate(s.start) + ' 개강</span><span class="arrow">→</span><span>' + koreanDate(s.end) + ' 종강</span></div>' +
-        '<div class="tip ' + (o.exam ? 'tip-exam' : '') + '"><span aria-hidden="true">' + (o.exam ? '⏰' : '🌿') + '</span>' + esc(o.tip) + '</div>' +
+        (s.phase === 'vacation'
+          ? '<div class="f-range"><span>' + koreanDate(s.end) + ' 종강</span><span class="arrow">→</span><span>' + koreanDate(s.next) + ' 개강</span></div>'
+          : '<div class="f-range"><span>' + koreanDate(s.start) + ' 개강</span><span class="arrow">→</span><span>' + koreanDate(s.end) + ' 종강</span></div>') +
+        '<div class="tip ' + (o.exam ? 'tip-exam' : s.phase === 'vacation' ? 'tip-vacation' : '') + '"><span aria-hidden="true">' +
+        (o.exam ? '⏰' : s.phase === 'vacation' ? (s.season === 'winter' ? '❄️' : '☀️') : '🌿') + '</span>' + esc(o.tip) + '</div>' +
         '</div>';
     }
   };
@@ -264,12 +341,13 @@
     function render() {
       var s = computeState(cfg, todayKST());
       var mode = pickMode(cfg.size);
-      var key = mode + '|' + s.stage + '|' + (s.dday || s.dStart || s.afterDays) + '|' + s.week;
+      var key = mode + '|' + s.stage + '|' + (s.dday || s.dStart || s.afterDays || s.vacDay) + '|' + s.week;
       if (key === last) return;
       last = key;
       var o = texts(s);
       root.setAttribute('data-mode', mode);
       root.setAttribute('data-phase', s.phase);
+      root.setAttribute('data-season', s.season);
       root.innerHTML = RENDERERS[mode](s, o, cfg);
       root.setAttribute('aria-label', o.mini + (o.exam ? ' · ' + o.exam.text : ''));
       document.title = o.mini + ' · 종강 식물';
@@ -306,6 +384,8 @@
     var cfg = readConfig(location.search);
     var startEl = $('f-start');
     var endEl = $('f-end');
+    var nextEl = $('f-next');
+    var nextTouched = new URLSearchParams(location.search).has('next');
     var weekEl = $('f-week');
     var linkEl = $('f-link');
     var errEl = $('f-error');
@@ -315,6 +395,8 @@
 
     startEl.value = formatDay(cfg.start);
     endEl.value = formatDay(cfg.end);
+    nextEl.value = formatDay(cfg.next);
+    nextEl.addEventListener('input', function () { nextTouched = true; });
     setRadio('theme', cfg.theme);
     setRadio('size', cfg.size === 'full' ? 'auto' : cfg.size);
     setRadio('pagebg', cfg.theme === 'dark' ? 'dark' : 'light');
@@ -323,7 +405,7 @@
     for (var i = 1; i <= 16; i++) {
       opts += '<option value="' + i + '">' + i + '주차' + (i === 8 ? ' · 중간고사' : i === 15 ? ' · 기말고사' : '') + '</option>';
     }
-    weekEl.innerHTML = opts + '<option value="17">종강 (만개)</option>';
+    weekEl.innerHTML = opts + '<option value="17">종강 (만개)</option><option value="' + VACATION_WEEK + '">방학</option>';
 
     if (location.protocol === 'file:') $('local-warn').hidden = false;
 
@@ -345,12 +427,16 @@
       copyBtn.disabled = !ok;
       if (!ok) return;
 
-      var c = { start: start, end: end, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
+      if (!nextTouched) nextEl.value = formatDay(estimateNext(end));
+      var next = parseDay(nextEl.value);
+      if (next === null || next <= end) next = estimateNext(end);
+      var c = { start: start, end: end, next: next, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
       var base = location.href.split(/[?#]/)[0];
       linkEl.value = base + '?' + buildQuery(c);
 
       var total = Math.ceil((end - start) / 7);
-      $('f-summary').textContent = koreanDate(start) + ' → ' + koreanDate(end) + ' · 총 ' + total + '주 (' + (end - start) + '일)';
+      $('f-summary').textContent = koreanDate(start) + ' → ' + koreanDate(end) + ' · 총 ' + total + '주 (' + (end - start) + '일)' +
+        ' · ' + (seasonOf(end) === 'winter' ? '겨울' : '여름') + '방학 ' + (next - end) + '일';
 
       stage.setAttribute('data-page', getRadio('pagebg'));
       stage.setAttribute('data-size', c.size);
