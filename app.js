@@ -10,7 +10,7 @@
   var DEFAULTS = { start: '2026-09-01', end: '2026-12-21', theme: 'light', size: 'auto' };
   var THEMES = ['light', 'dark', 'transparent'];
   var SIZES = ['auto', 'wide', 'square', 'mini', 'full'];
-  var WIDGET_KEYS = ['start', 'end', 'next', 'school', 'theme', 'size', 'debugWeek', 'debugRain'];
+  var WIDGET_KEYS = ['start', 'end', 'next', 'school', 'custom', 'theme', 'size', 'debugWeek', 'debugRain'];
   var DAY_MS = 86400000;
   var BAR_CELLS = 16;
   var BLOOM_DAYS = 1;     // 종강 당일만 만개, 다음 날부터 방학 모드
@@ -118,8 +118,10 @@
     var start = parseDay(p.get('start'));
     var end = parseDay(p.get('end'));
     var school, next, semName = '';
-    // 학기 날짜는 학사일정에서 자동으로 (예전 링크의 start/end는 그대로 존중)
-    var auto = start === null || end === null || end <= start;
+    // 학기 날짜는 항상 학사일정에서 자동으로. 예전 링크의 start/end는 무시해서
+    // 이미 노션에 붙여 둔 링크도 새 링크처럼 학기가 바뀌면 알아서 넘어감.
+    // (학사일정에 없는 학교용 수동 날짜가 필요하면 custom=1을 붙임)
+    var auto = !p.has('custom') || start === null || end === null || end <= start;
     if (auto) {
       school = DEFAULT_SCHOOL;
       var sem = autoSemester(school, todayKST());
@@ -151,7 +153,7 @@
       if (cfg.debugRain) a += '&debugRain=1';
       return a;
     }
-    var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
+    var q = 'custom=1&start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
       (cfg.next ? '&next=' + formatDay(cfg.next) : '') + (cfg.school ? '&school=' + cfg.school : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
     if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) q += '&debugWeek=' + cfg.debugWeek;
     if (cfg.debugRain) q += '&debugRain=1';
