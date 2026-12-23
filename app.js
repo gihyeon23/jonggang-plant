@@ -90,18 +90,41 @@
 
   /* ---------- 설정 ---------- */
 
+  var DEFAULT_SCHOOL = 'inu';
+
+  // 학사일정에서 오늘 기준 학기 고르기: 가장 최근에 개강한 학기 (방학이면 직전 학기)
+  function autoSemester(school, today) {
+    var data = global.JonggangSchedule && global.JonggangSchedule[school];
+    if (!data || !data.semesters) return null;
+    var list = data.semesters.map(function (x) {
+      return { start: parseDay(x[0]), end: parseDay(x[1]), name: x[2] };
+    }).sort(function (a, b) { return a.start - b.start; });
+    var i = 0;
+    for (var k = 0; k < list.length; k++) if (list[k].start <= today) i = k;
+    var sem = list[i];
+    sem.next = list[i + 1] ? list[i + 1].start : null;
+    return sem;
+  }
+
   function readConfig(search) {
     var p = new URLSearchParams(search);
     var start = parseDay(p.get('start'));
     var end = parseDay(p.get('end'));
-    if (start === null) start = parseDay(DEFAULTS.start);
-    if (end === null) end = parseDay(DEFAULTS.end);
-    if (end <= start) {
-      start = parseDay(DEFAULTS.start);
-      end = parseDay(DEFAULTS.end);
+    var school, next, semName = '';
+    // 학기 날짜는 학사일정에서 자동으로 (예전 링크의 start/end는 그대로 존중)
+    var auto = start === null || end === null || end <= start;
+    if (auto) {
+      school = DEFAULT_SCHOOL;
+      var sem = autoSemester(school, todayKST());
+      if (sem) {
+        start = sem.start; end = sem.end; next = sem.next; semName = sem.name;
+      } else {
+        start = parseDay(DEFAULTS.start); end = parseDay(DEFAULTS.end); next = null;
+      }
+    } else {
+      school = p.get('school') === 'inu' ? 'inu' : '';
+      next = parseDay(p.get('next'));
     }
-    var school = p.get('school') === 'inu' ? 'inu' : '';
-    var next = parseDay(p.get('next'));
     if (next === null || next <= end) next = estimateNext(end, school);
     var theme = THEMES.indexOf(p.get('theme')) >= 0 ? p.get('theme') : DEFAULTS.theme;
     var size = SIZES.indexOf(p.get('size')) >= 0 ? p.get('size') : DEFAULTS.size;
@@ -111,10 +134,16 @@
       if (isFinite(w)) debugWeek = clamp(w, 0, VACATION_WEEK);
     }
     var debugRain = p.get('debugRain') === '1';
-    return { start: start, end: end, next: next, school: school, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
+    return { auto: auto, semName: semName, start: start, end: end, next: next, school: school, theme: theme, size: size, debugWeek: debugWeek, debugRain: debugRain };
   }
 
   function buildQuery(cfg) {
+    if (cfg.auto) {
+      var a = 'theme=' + cfg.theme + '&size=' + cfg.size;
+      if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) a += '&debugWeek=' + cfg.debugWeek;
+      if (cfg.debugRain) a += '&debugRain=1';
+      return a;
+    }
     var q = 'start=' + formatDay(cfg.start) + '&end=' + formatDay(cfg.end) +
       (cfg.next ? '&next=' + formatDay(cfg.next) : '') + (cfg.school ? '&school=' + cfg.school : '') + '&theme=' + cfg.theme + '&size=' + cfg.size;
     if (cfg.debugWeek !== null && cfg.debugWeek !== undefined) q += '&debugWeek=' + cfg.debugWeek;
@@ -323,6 +352,18 @@
       }).join('') + '</ul></div>';
   }
 
+  // 가로형: 가장 가까운 학교 일정 한 줄
+  function nextEventHTML(s) {
+    if (!s.school) return '';
+    var e = upcomingEvents(s.school, s.today, 1)[0];
+    if (!e) return '';
+    var d = e.start - s.today;
+    var date = shortDate(e.start) + (e.end !== e.start ? '~' + shortDate(e.end) : '');
+    return '<div class="w-next' + (d <= 0 ? ' is-now' : '') + '"><span class="w-next-date">' + date + '</span>' +
+      '<span class="w-next-name">' + esc(e.title) + '</span>' +
+      '<span class="w-next-d">' + (d <= 0 ? '진행 중' : 'D-' + d) + '</span></div>';
+  }
+
   function plantHTML(s, o, cls) {
     return '<div class="plant ' + (cls || '') + '">' + JonggangPlant.render(s.stage, o.bubble, { season: s.season }) + '</div>';
   }
@@ -335,6 +376,7 @@
         '<div class="big' + (s.phase === 'bloom' ? ' is-bloom' : '') + '">' + esc(o.big) + '</div>' +
         '<div class="w-meta">' + pillHTML(s, o) + '<span class="percent">' + esc(o.percent) + '</span></div>' +
         barHTML(s) +
+        nextEventHTML(s) +
         '</div>';
     },
     square: function (s, o) {
@@ -347,7 +389,7 @@
         '<span class="m-text">' + esc(o.mini) + '</span>' + badgeHTML(o.exam) + '</div>' + barHTML(s, 'm-bar');
     },
     full: function (s, o, cfg) {
-      var editHref = '?edit=1&' + buildQuery({ start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: cfg.theme, size: cfg.size, debugWeek: null });
+      var editHref = '?edit=1&' + buildQuery({ auto: cfg.auto, start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: cfg.theme, size: cfg.size, debugWeek: null });
       return '<header class="f-head"><span>종강 D-day 식물 키우기</span>' +
         '<a class="f-gear" href="' + editHref + '" target="_top" aria-label="설정 바꾸기">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></a></header>' +
@@ -388,6 +430,7 @@
     if (meta) meta.setAttribute('content', cfg.theme === 'dark' ? '#191919' : '#F8F4EC');
 
     function render() {
+      if (cfg.auto) cfg = readConfig(location.search); // 학기가 바뀌면 자동으로 다음 학기로
       var s = computeState(cfg, todayKST());
       var mode = pickMode(cfg.size);
       var key = mode + '|' + s.stage + '|' + (s.dday || s.dStart || s.afterDays || s.vacDay) + '|' + s.week;
@@ -397,6 +440,7 @@
       root.setAttribute('data-mode', mode);
       root.setAttribute('data-phase', s.phase);
       root.setAttribute('data-season', s.season);
+      root.toggleAttribute('data-has-next', !!s.school);
       root.innerHTML = RENDERERS[mode](s, o, cfg);
       root.setAttribute('aria-label', o.mini + (o.exam ? ' · ' + o.exam.text : ''));
       document.title = o.mini + ' · 종강 식물';
@@ -431,25 +475,17 @@
   function initGenerator() {
     var $ = function (id) { return document.getElementById(id); };
     var cfg = readConfig(location.search);
-    var startEl = $('f-start');
-    var endEl = $('f-end');
-    var nextEl = $('f-next');
-    var nextTouched = new URLSearchParams(location.search).has('next');
     var weekEl = $('f-week');
     var linkEl = $('f-link');
-    var errEl = $('f-error');
     var stage = $('stage');
     var copyBtn = $('copy-btn');
     var copyLabel = copyBtn.textContent;
 
-    startEl.value = formatDay(cfg.start);
-    endEl.value = formatDay(cfg.end);
-    nextEl.value = formatDay(cfg.next);
-    nextEl.addEventListener('input', function () { nextTouched = true; });
+    // 사용자 링크는 항상 학사일정 자동 모드
+    cfg = readConfig('');
     setRadio('theme', cfg.theme);
     setRadio('size', cfg.size === 'full' ? 'auto' : cfg.size);
     setRadio('pagebg', cfg.theme === 'dark' ? 'dark' : 'light');
-    $('f-school').checked = cfg.school === 'inu';
 
     var opts = '<option value="">오늘 기준</option><option value="0">개강 전 (씨앗 봉투)</option>';
     for (var i = 1; i <= 16; i++) {
@@ -470,24 +506,12 @@
 
     var timer = null;
     function update() {
-      var start = parseDay(startEl.value);
-      var end = parseDay(endEl.value);
-      var ok = start !== null && end !== null && end > start;
-      errEl.hidden = ok;
-      copyBtn.disabled = !ok;
-      if (!ok) return;
-
-      var school = $('f-school').checked ? 'inu' : '';
-      if (!nextTouched) nextEl.value = formatDay(estimateNext(end, school));
-      var next = parseDay(nextEl.value);
-      if (next === null || next <= end) next = estimateNext(end, school);
-      var c = { start: start, end: end, next: next, school: school, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
+      var c = { auto: true, start: cfg.start, end: cfg.end, next: cfg.next, school: cfg.school, theme: getRadio('theme'), size: getRadio('size'), debugWeek: null };
       var base = location.href.split(/[?#]/)[0];
       linkEl.value = base + '?' + buildQuery(c);
 
-      var total = Math.ceil((end - start) / 7);
-      $('f-summary').textContent = koreanDate(start) + ' → ' + koreanDate(end) + ' · 총 ' + total + '주 (' + (end - start) + '일)' +
-        ' · ' + (seasonOf(end) === 'winter' ? '겨울' : '여름') + '방학 ' + (next - end) + '일';
+      $('f-summary').textContent = '🏫 인천대 학사일정 기준으로 자동 설정돼요 · ' + (cfg.semName ? cfg.semName + ' ' : '') +
+        koreanDate(cfg.start) + ' 개강 → ' + koreanDate(cfg.end) + ' 종강 · 다음 개강 ' + koreanDate(cfg.next);
 
       stage.setAttribute('data-page', getRadio('pagebg'));
       stage.setAttribute('data-size', c.size);

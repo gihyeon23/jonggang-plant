@@ -301,6 +301,32 @@ html.is-widget body {
   .w-meta .percent { display: none; }
 }
 
+/* 가로형: 다가오는 학교 일정 한 줄 */
+.w-next {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 3.8vh;
+  padding-top: 3.2vh;
+  border-top: 1px dashed var(--border);
+  font-size: clamp(10px, min(6.4vh, 3.2vw), 14px);
+  color: var(--text);
+  white-space: nowrap;
+  min-width: 0;
+}
+.w-next-date { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.w-next-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.w-next-d {
+  flex: none; font-size: 0.85em; font-weight: 700; padding: 0.25em 0.6em; border-radius: 99px;
+  background: var(--winter-bg); color: var(--winter-text);
+}
+.w-next.is-now .w-next-d { background: var(--pill-bg); color: var(--pill-text); }
+/* 일정이 들어가면 위쪽 여백을 조금 줄여서 비율 유지 */
+.widget[data-mode="wide"][data-has-next] .w-info .big { margin: 0.3vh 0 2.6vh; font-size: clamp(22px, min(22vh, 12vw), 68px); }
+.widget[data-mode="wide"][data-has-next] .w-meta { margin-bottom: 3.6vh; }
+@media (max-height: 150px) { .w-next { display: none; } }
+@media (max-width: 300px) { .w-next-date { display: none; } }
+
 /* ---------- 정사각형 ---------- */
 
 .widget[data-mode="square"] {
